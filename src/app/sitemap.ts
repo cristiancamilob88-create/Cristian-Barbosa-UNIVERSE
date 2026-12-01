@@ -15,6 +15,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/",
     ...new Set(allHrefs.map((href) => href.split("#")[0])),
     ...legalLinks.map((link) => link.href),
+    // The free "comenta RUTINA" routine — a real page, not a nav pillar.
+    "/rutina",
     ...pastShows.map((show) => pastShowPath(show.slug)),
     ...blogPosts.map((post) => blogPostPath(post.slug)),
   ];

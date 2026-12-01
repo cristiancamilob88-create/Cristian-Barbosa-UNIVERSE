@@ -18,6 +18,11 @@ describe("shortLinks", () => {
     expect(shortLinkDestination(ig)).toBe("/redes?utm_source=instagram&utm_medium=bio&utm_campaign=perfil");
   });
 
+  it("sends the comenta-RUTINA DM to the free routine, tagged as a DM", () => {
+    const rut = shortLinks.find((l) => l.path === "/rut")!;
+    expect(shortLinkDestination(rut)).toBe("/rutina?utm_source=instagram&utm_medium=dm&utm_campaign=comenta-rutina");
+  });
+
   it("tell a story visit from a bio visit on the same network", () => {
     const igh = shortLinks.find((l) => l.path === "/igh")!;
     expect(shortLinkDestination(igh)).toBe("/redes?utm_source=instagram&utm_medium=historia&utm_campaign=perfil");
