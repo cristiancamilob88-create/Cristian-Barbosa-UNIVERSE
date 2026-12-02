@@ -102,7 +102,7 @@ export default function RutinaPage() {
             width={1600}
             height={900}
             sizes="(min-width: 1152px) 1152px, 100vw"
-            className="aspect-[4/3] w-full object-cover object-bottom sm:aspect-[2/1]"
+            className="aspect-[4/3] w-full object-cover object-[50%_45%] sm:aspect-[2/1]"
           />
           <h2 className={headingClass}>Entrena conmigo</h2>
           <div className="grid gap-3 md:grid-cols-2">
