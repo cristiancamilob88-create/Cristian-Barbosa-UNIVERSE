@@ -41,6 +41,9 @@ export const shortLinks: ShortLink[] = [
   { path: "/ytc", destination: "/redes", source: "youtube", medium: "bio", campaign: "perfil", use: "Descripción del canal de YouTube" },
   { path: "/in", destination: "/redes", source: "linkedin", medium: "bio", campaign: "perfil", use: "Perfil de LinkedIn" },
   { path: "/inp", destination: "/redes", source: "linkedin", medium: "post", campaign: "perfil", use: "Publicaciones de LinkedIn" },
+  // "Comenta RUTINA" (2026-12-01): the Meta Business Suite auto-DM sends
+  // whoever comments RUTINA on a reel to the free routine page.
+  { path: "/rut", destination: "/rutina", source: "instagram", medium: "dm", campaign: "comenta-rutina", use: "DM automático de «comenta RUTINA»" },
 ];
 
 export function shortLinkDestination(link: ShortLink): string {
