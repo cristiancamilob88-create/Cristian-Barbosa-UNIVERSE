@@ -35,7 +35,9 @@ export function buildMetadata(input: {
       title: shareTitle,
       description: input.description,
       url,
-      siteName: siteConfig.universeName,
+      // Same name as the WebSite structured data (Google reads both to pick the
+      // site name it shows above each result — keep them consistent).
+      siteName: siteConfig.name,
       locale: "es_CO",
       type: "website",
       images,

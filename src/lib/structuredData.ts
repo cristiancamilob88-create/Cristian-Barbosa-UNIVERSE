@@ -47,7 +47,11 @@ export function websiteJsonLd() {
     "@context": "https://schema.org",
     "@type": "WebSite",
     name: siteConfig.name,
-    alternateName: siteConfig.universeName,
+    // Google shows a site name above each result and picked "Vercel" for
+    // this site (Cristian, 2026-12-09). Alternatives in order of preference;
+    // the last one is the host itself, Google's documented fallback, which
+    // still beats the hosting company's name.
+    alternateName: ["Cristian Barbosa Universe", new URL(siteConfig.url).host.toLowerCase()],
     url: siteConfig.url,
     inLanguage: "es",
     publisher: { "@id": personId },
