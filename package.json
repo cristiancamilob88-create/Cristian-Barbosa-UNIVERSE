@@ -15,7 +15,8 @@
     "test:integration": "vitest run --config vitest.integration.config.mts",
     "db:migrate": "node scripts/db/migrate.mjs",
     "db:seed": "node scripts/db/seed.mjs",
-    "db:setup:test": "node scripts/db/setup-test-db.mjs"
+    "db:setup:test": "node scripts/db/setup-test-db.mjs",
+    "crm:import": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/crm/import.ts"
   },
   "dependencies": {
     "gsap": "^3.15.0",
@@ -43,6 +44,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.3.6",
     "tailwindcss": "^4",
+    "tsx": "^4.19.2",
     "typescript": "^5",
     "vitest": "^4.1.11"
   }

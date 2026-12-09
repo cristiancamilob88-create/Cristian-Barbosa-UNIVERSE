@@ -27,12 +27,13 @@ Production database already has 0017_training_program,
 0018_training_results_objective and 0019_exercise_library applied.
 **Not applied:** that branch's `0020_free_app_progress.sql` — and 0020 is
 now taken by `0020_interaction_map_interaction.sql` (map tracking, applied
-2026-10-19). Rename it to `0021_free_app_progress.sql` when merging.
+2026-10-19), and 0021 by `0021_crm_presentaciones.sql` (branch
+`claude/crm-presentaciones`). Rename it to the next free number when merging.
 
 ## Phases
 
 1. **Publish what exists** — merge `feat/app-gratis` into production
-   (renumber its migration), run unit + integration tests, apply 0021.
+   (renumber its migration), run unit + integration tests, apply it.
    Needs no decision.
 2. **Subscription** — monthly price, access only for whoever paid.
    Blocked on: price + payment method.

@@ -45,3 +45,6 @@ next-env.d.ts
 
 # taste-skill working files (inspector screenshots)
 .taste-skill/inspect/
+
+# CRM import CSVs (personal data) — never commit
+.crm-import/
