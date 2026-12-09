@@ -154,3 +154,18 @@ email, and nothing writes back to the Sheet.
   tentative date can't be saved as confirmed; non-Gmail links are rejected;
   `anon`/`authenticated` get `permission denied`; simulation writes nothing; a
   repeated import inserts nothing; a re-import keeps panel edits.
+
+## Production log
+
+- **2026-12-09** — Cristian approved. Migration `0021_crm_presentaciones.sql`
+  applied to the production Supabase project (RLS on, 0 policies, no
+  privileges for `anon`/`authenticated` — verified). The Sheet was imported
+  once through the Supabase connection (no production `DATABASE_URL` in this
+  environment): the same plan `buildImportPlan()` builds, sent as one
+  transaction with the same upsert rules, first proven on the local test
+  database (twice, no duplicates). An MD5 fingerprint of every contact and
+  event row matched between the local proof and production. Result: 41
+  institutions, 42 history events; 27 contacted, 28 emails, 14 prospects, 6
+  drafts; Sabaneta one contact (envío → rebote → reenvío → radicado
+  CR2026069235). From here Supabase is the source of truth; the Sheet is the
+  backup.
