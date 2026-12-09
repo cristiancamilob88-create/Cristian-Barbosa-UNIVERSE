@@ -14,18 +14,20 @@ import {
   type CrmWhatsNext,
 } from "@/lib/crm";
 import { ContactRow, inputClass, labelClass } from "./ui";
+import { ByCountry } from "./ByCountry";
 
 type Load<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: T };
 
-/** CRM · Presentaciones — opens on "Qué sigue"; "Todos" lists everything with filters. */
+/** CRM · Presentaciones — opens on "Qué sigue"; "Por país" groups by country → city; "Todos" lists everything with filters. */
 export function CrmHome() {
-  const [view, setView] = useState<"next" | "all">("next");
+  const [view, setView] = useState<"next" | "countries" | "all">("next");
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-2">
         {(
           [
             ["next", "Qué sigue"],
+            ["countries", "Por país"],
             ["all", "Todos los contactos"],
           ] as const
         ).map(([key, label]) => (
@@ -43,7 +45,7 @@ export function CrmHome() {
           + Nuevo seguimiento
         </Link>
       </div>
-      {view === "next" ? <WhatsNext /> : <AllContacts />}
+      {view === "next" ? <WhatsNext /> : view === "countries" ? <ByCountry /> : <AllContacts />}
     </div>
   );
 }
