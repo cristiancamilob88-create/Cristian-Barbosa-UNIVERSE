@@ -44,10 +44,14 @@ export function ContactRow({ contact, today }: { contact: CrmContact; today?: st
           <span className="text-xs text-steel">
             {[contact.city, contact.country].filter(Boolean).join(", ")} · {CRM_SECTOR_LABEL[contact.sector]}
             {contact.personName ? ` · ${contact.personName}` : ""}
+            {contact.email ? ` · ${contact.email}` : ""}
           </span>
         </span>
         <span className="flex flex-col items-start gap-1 sm:items-end">
-          <StatusBadge status={contact.status} />
+          <span className="flex items-center gap-2">
+            {contact.sheetStatus && <span className="text-xs text-steel">«{contact.sheetStatus}»</span>}
+            <StatusBadge status={contact.status} />
+          </span>
           {contact.status === "confirmado" && contact.confirmedDate ? (
             <span className="text-xs text-[#7bd88f]">Fecha confirmada: {formatDay(contact.confirmedDate)}</span>
           ) : contact.nextAction || contact.nextActionDate ? (

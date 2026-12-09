@@ -39,6 +39,7 @@ rotating `ADMIN_SESSION_SECRET` invalidates every session at once.
 | `person_name`, `person_role`, `email`, `phone` | The contact. |
 | `shipping_address` | Exact delivery address. |
 | `country` (default Colombia), `department`, `city` | Filters. |
+| `sheet_status` | The Sheet's own words for the stage ("Respuesta útil", "Derivado", "Acuse humano"…), kept verbatim beside the normalized `status`. |
 | `status` | `prospecto`, `borrador`, `enviado`, `rebote`, `respuesta` (they answered — we act), `en_conversacion`, `fecha_tentativa`, `confirmado`, `descartado`. |
 | `tentative_date`, `confirmed_date` | **A tentative date is not a hire**: a DB check only allows `confirmed_date` when `status = 'confirmado'`. |
 | `response_summary`, `radicado`, `gmail_url` | `gmail_url` must start with `https://mail.google.com/`. |
@@ -50,7 +51,8 @@ rotating `ADMIN_SESSION_SECRET` invalidates every session at once.
 | Column | Notes |
 | --- | --- |
 | `contact_id` | → `crm_contact`, cascade delete. |
-| `kind` | `envio`, `respuesta`, `rebote`, `reenvio`, `radicado`, `llamada`, `nota`, `cambio_estado` (written automatically when the status changes in the panel). |
+| `kind` | `envio`, `respuesta`, `rebote`, `reenvio`, `radicado`, `llamada`, `nota`, `borrador` (an email written but not sent), `cambio_estado` (written automatically when the status changes in the panel). |
+| `email` | The address that email went to — one institution can be written to at several addresses (Sabaneta: the bounced one and the one that worked). |
 | `occurred_on`, `summary`, `gmail_url`, `radicado` | |
 | `external_key` | Unique when set (imported events); null for events logged in the panel. |
 
@@ -83,15 +85,31 @@ screens `src/app/admin/(dashboard)/crm/*`.
    emails, phones or addresses.
 3. When the simulation matches, write it: add `--apply` (one transaction).
 
+**The real Sheet** ("CRM DIAMANTE | Prospección cultural", read 2026-12-09):
+title rows above the header (row 5), a leading empty column; Seguimiento has
+one row per institution written to, Prospectos one per institution not yet
+written to, Borradores the emails written but not sent (01–06, linked to
+their contact by the "Borrador" column), and Historial the incidents keyed by
+country + city (no institution column). "Contacto o radicado" holds either a
+filing number (CR2026069235, EXT-QUILLA-…, R2026…) or a person/office; the
+importer tells them apart. Status words map as: Respuesta útil → respuesta;
+Enviado, Radicado, Respuesta automática → enviado (an auto-reply is not an
+answer); Derivado, Acuse humano → en_conversacion; Borrador → borrador; Sin
+enviar → prospecto. A contacted institution with a pending follow-up draft
+becomes `respuesta` (the next move is ours). First simulation against it:
+27 contacted, 28 emails sent, 14 prospects, 6 drafts — all as expected.
+
 **How duplicates are avoided**
 - A contact = institution + city, normalized (accents, case, spaces). Several
   rows for the same institution merge into one contact — e.g. Sabaneta: the
   bounced send and the resend stay under one contact, with `envio`, `rebote`,
   `reenvio` and `radicado` (CR2026069235) events.
-- In Seguimiento, each row with a send date is one send: the first is `envio`,
-  later ones `reenvio`; a row whose status says it bounced also logs `rebote`.
-- An event's key = contact + kind + date (+ the number for a radicado), so the
-  same send written in Seguimiento and Historial is one event.
+- The same Gmail thread is one event: Sabaneta's Seguimiento row is the
+  resend (same thread as Historial's "Reenvío"), so it isn't added twice; the
+  original send, known only from the bounce, is added as the `envio` to the
+  bounced address. Result: envío → rebote → reenvío → radicado, one contact.
+- Every event has a stable key (contact + kind + Gmail thread, or date/number),
+  so the same event written in two tabs is one event.
 - Re-running the import never inserts again (only "updated"). On a contact that
   already exists it **only fills empty fields**, so it never undoes edits made
   in the panel; `--overwrite` makes the Sheet win (use only before the panel is

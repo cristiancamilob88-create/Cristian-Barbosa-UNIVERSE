@@ -1,20 +1,28 @@
-import type { CrmContactPatch, CrmEventKind, CrmSector, CrmStatus } from "@/lib/crm";
+import type { CrmSector, CrmStatus } from "@/lib/crm";
 import type { CrmImportContact, CrmImportEvent } from "@/server/db/repositories/crm";
 
 /**
  * CRM · Presentaciones import — the pure half (no database, no files):
- * CSV text of the Google Sheet's tabs in, a de-duplicated plan out.
+ * CSV text of the Google Sheet's four tabs in, a de-duplicated plan out.
  * scripts/crm/import.ts reads the files and src/server/crm/importApply.ts
  * writes the plan. See docs/CRM_PRESENTACIONES.md, "Importación".
  *
+ * Shaped on the real Sheet ("CRM DIAMANTE | Prospección cultural",
+ * 2026-12-09): title rows above the header (the header is found, not
+ * assumed to be row 1), a leading empty column, Historial keyed by
+ * country + city (no institution column), and Borradores holding unsent
+ * EMAILS for existing contacts — not new contacts.
+ *
  * De-duplication rules:
  * - A contact is one institution in one city: key = entity + city,
- *   normalized (accents, case, spacing). Several rows for the same
- *   institution (e.g. Sabaneta: the bounced send and its resend) merge
- *   into ONE contact.
- * - An event's key = contact + kind + date (+ radicado for a radicado),
- *   so the same send written in Seguimiento AND in Historial is one
- *   event, and re-running the import updates instead of duplicating.
+ *   normalized (accents, case, spacing).
+ * - The same Gmail thread is one event: a Seguimiento send or reply whose
+ *   thread already appears in Historial isn't added twice. That is how
+ *   Sabaneta's Seguimiento row (which IS the resend) and its Historial
+ *   "Reenvío" become one event, while the original send — known only
+ *   from the bounce — is added as the "envío" that bounced.
+ * - Every event has a stable key, so re-running the import updates
+ *   instead of inserting again.
  */
 
 export type ImportTab = "seguimiento" | "prospectos" | "borradores" | "historial";
@@ -22,7 +30,7 @@ export const IMPORT_TABS: ImportTab[] = ["seguimiento", "prospectos", "borradore
 
 export interface ImportWarning {
   tab: ImportTab;
-  row: number; // 1-based data row (the header is row 0)
+  row: number; // 1-based data row under the header (0 = the tab itself)
   message: string;
 }
 
@@ -30,20 +38,25 @@ export interface ImportPlan {
   contacts: CrmImportContact[];
   events: CrmImportEvent[];
   warnings: ImportWarning[];
-  /** Counts that make the initial cut checkable (27 contacted, 28 sends, 14 prospects, 6 drafts). */
   summary: {
+    /** Institutions with at least one email actually sent. */
     contactedContacts: number;
+    /** Emails actually sent: first sends + resends (a bounced email counts: it was sent). */
     sends: number;
+    /** Institutions from Prospectos never written to. */
     prospects: number;
+    /** Draft emails waiting to be approved and sent. */
     drafts: number;
     rowsRead: Record<ImportTab, number>;
     unknownColumns: Record<ImportTab, string[]>;
+    /** How each status written in the Sheet was read. */
+    statusMapping: Record<string, CrmStatus>;
   };
 }
 
 // ------------------------------------------------------------------ CSV
 
-/** RFC 4180 CSV (quotes, escaped quotes, newlines inside quotes); "," or ";" detected from the header. */
+/** RFC 4180 CSV (quotes, escaped quotes, newlines inside quotes); "," or ";" detected from the first line. */
 export function parseCsv(text: string): string[][] {
   const clean = text.replace(/^﻿/, "");
   const firstLine = clean.split(/\r?\n/, 1)[0] ?? "";
@@ -79,8 +92,6 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((cell) => cell.trim() !== ""));
 }
 
-// ------------------------------------------------------------- columns
-
 export function normalize(value: string): string {
   return value
     .normalize("NFD")
@@ -90,57 +101,109 @@ export function normalize(value: string): string {
     .trim();
 }
 
-type Field =
-  | "entity" | "sector" | "entityType" | "person" | "role" | "email" | "phone" | "address"
-  | "country" | "department" | "city" | "status" | "sentDate" | "response" | "radicado"
-  | "gmail" | "nextAction" | "nextActionDate" | "tentativeDate" | "confirmedDate" | "notes"
-  | "eventKind" | "eventDate" | "eventDetail";
+// ------------------------------------------------------------- columns
 
-/** Header names the Sheet may use, normalized (see normalize()). */
-const ALIASES: Record<Field, string[]> = {
-  entity: ["entidad", "institucion", "organizacion", "nombre entidad", "nombre de la entidad", "empresa", "alcaldia", "cliente"],
+type Field =
+  | "entity" | "sector" | "entityType" | "person" | "contactOrRadicado" | "role" | "email" | "phone"
+  | "address" | "country" | "department" | "city" | "status" | "sentDate" | "responseDate" | "response"
+  | "radicado" | "gmail" | "replyUrl" | "draftRef" | "nextAction" | "nextActionDate" | "tentativeDate"
+  | "confirmedDate" | "notes" | "batch" | "language" | "officialSource"
+  | "eventKind" | "eventDate" | "eventDetail" | "eventSource"
+  | "draftNumber" | "draftDestination" | "draftTo" | "draftCc" | "draftSubject" | "draftText";
+
+const COMMON: Partial<Record<Field, string[]>> = {
+  entity: ["entidad", "institucion", "organizacion", "nombre entidad", "nombre de la entidad", "empresa", "cliente"],
   sector: ["sector", "publico privado", "tipo de sector"],
   entityType: ["tipo", "tipo entidad", "tipo de entidad", "categoria"],
   person: ["contacto", "persona", "nombre contacto", "nombre del contacto", "destinatario", "persona contacto"],
+  contactOrRadicado: ["contacto o radicado"],
   role: ["cargo", "rol", "dependencia"],
-  email: ["correo", "email", "e mail", "correo electronico", "mail"],
-  phone: ["telefono", "celular", "whatsapp", "tel"],
+  email: ["correo", "email", "e mail", "correo electronico", "correo de envio", "correo canal", "mail"],
+  phone: ["telefono", "celular", "whatsapp"],
   address: ["direccion", "direccion envio", "direccion de envio", "direccion exacta", "direccion exacta de envio"],
-  country: ["pais"],
-  department: ["departamento", "depto", "estado provincia"],
+  country: ["pais", "pais territorio"],
+  department: ["departamento", "depto"],
   city: ["ciudad", "municipio", "localidad"],
   status: ["estado", "estatus", "status"],
-  sentDate: ["fecha envio", "fecha de envio", "enviado", "fecha enviado", "envio"],
-  response: ["respuesta", "resumen respuesta", "respuesta recibida"],
-  radicado: ["radicado", "numero radicado", "no radicado", "n radicado", "numero de radicado"],
-  gmail: ["gmail", "enlace gmail", "link gmail", "hilo", "hilo gmail", "enlace", "link"],
-  nextAction: ["proxima accion", "siguiente paso", "proximo paso", "accion"],
-  nextActionDate: ["fecha proxima accion", "fecha siguiente paso", "fecha seguimiento", "proximo seguimiento", "fecha de seguimiento"],
+  nextAction: ["proximo paso", "proxima accion", "siguiente paso"],
+  nextActionDate: ["fecha proxima accion", "fecha proximo paso", "fecha siguiente paso", "fecha de seguimiento", "fecha seguimiento"],
   tentativeDate: ["fecha tentativa"],
-  confirmedDate: ["fecha confirmada", "fecha del show", "fecha show"],
-  notes: ["notas", "observaciones", "comentarios", "nota"],
-  eventKind: ["tipo evento", "evento", "tipo de evento", "movimiento"],
-  eventDate: ["fecha", "fecha evento", "fecha del evento"],
-  eventDetail: ["detalle", "descripcion", "resumen", "nota del evento"],
+  confirmedDate: ["fecha confirmada", "fecha del show"],
+  notes: ["notas", "observaciones", "comentarios"],
 };
 
-function mapHeader(header: string[], tab: ImportTab): { index: Partial<Record<Field, number>>; unknown: string[] } {
+/** Header names per tab, normalized. A tab only knows its own extra columns. */
+const ALIASES: Record<ImportTab, Partial<Record<Field, string[]>>> = {
+  seguimiento: {
+    ...COMMON,
+    sentDate: ["fecha de envio", "fecha envio", "enviado", "fecha"],
+    responseDate: ["ultima respuesta", "fecha respuesta", "fecha de respuesta"],
+    response: ["respuesta", "resumen respuesta"],
+    radicado: ["radicado", "numero de radicado", "numero radicado"],
+    gmail: ["hilo enviado", "gmail", "enlace gmail", "hilo"],
+    replyUrl: ["respuesta prueba", "enlace respuesta", "hilo respuesta"],
+    draftRef: ["borrador"],
+  },
+  prospectos: {
+    ...COMMON,
+    draftRef: ["borrador"],
+    batch: ["tanda"],
+    language: ["idioma"],
+    officialSource: ["fuente oficial", "fuente"],
+  },
+  borradores: {
+    status: ["estado"],
+    draftNumber: ["n", "no", "numero"],
+    draftDestination: ["destino"],
+    draftTo: ["para"],
+    draftCc: ["copia", "cc"],
+    draftSubject: ["asunto"],
+    draftText: ["texto exacto", "texto", "cuerpo"],
+  },
+  historial: {
+    entity: COMMON.entity,
+    country: COMMON.country,
+    city: COMMON.city,
+    email: COMMON.email,
+    radicado: ["radicado", "numero de radicado"],
+    eventKind: ["movimiento", "tipo evento", "tipo de evento", "evento"],
+    eventDate: ["fecha", "fecha evento"],
+    eventDetail: ["detalle", "descripcion", "resumen"],
+    eventSource: ["fuente", "enlace", "gmail", "hilo"],
+  },
+};
+
+/** The column that identifies a tab's header row. */
+const HEADER_KEY: Record<ImportTab, Field[]> = {
+  seguimiento: ["entity"],
+  prospectos: ["entity"],
+  borradores: ["draftTo", "draftSubject"],
+  historial: ["eventKind"],
+};
+
+interface Table {
+  index: Partial<Record<Field, number>>;
+  rows: string[][];
+  unknown: string[];
+}
+
+/** Finds the header (the first row with the tab's key column — the Sheet has title rows above it). */
+function readTable(text: string, tab: ImportTab): Table | null {
+  const all = parseCsv(text);
+  const aliases = ALIASES[tab];
+  const fieldOf = (cell: string) =>
+    (Object.keys(aliases) as Field[]).find((f) => aliases[f]!.includes(normalize(cell)));
+  const headerAt = all.findIndex((row) => HEADER_KEY[tab].some((key) => row.some((cell) => fieldOf(cell) === key)));
+  if (headerAt < 0) return null;
   const index: Partial<Record<Field, number>> = {};
   const unknown: string[] = [];
-  header.forEach((raw, i) => {
-    const name = normalize(raw);
-    if (!name) return;
-    // In Historial, a bare "fecha" is the event date; elsewhere it's the send date.
-    const field = (Object.keys(ALIASES) as Field[]).find((f) => {
-      if (tab !== "historial" && (f === "eventKind" || f === "eventDate" || f === "eventDetail")) return false;
-      if (tab === "historial" && f === "sentDate") return false;
-      return ALIASES[f].includes(name);
-    });
-    const resolved = !field && tab !== "historial" && name === "fecha" ? "sentDate" : field;
-    if (resolved && index[resolved] === undefined) index[resolved] = i;
-    else unknown.push(raw.trim());
+  all[headerAt].forEach((cell, i) => {
+    if (!cell.trim()) return;
+    const field = fieldOf(cell);
+    if (field && index[field] === undefined) index[field] = i;
+    else unknown.push(cell.trim());
   });
-  return { index, unknown };
+  return { index, rows: all.slice(headerAt + 1), unknown };
 }
 
 // --------------------------------------------------------------- values
@@ -168,24 +231,28 @@ export function parseDate(value: string): string | null {
   return null;
 }
 
-function statusFrom(text: string, tab: ImportTab): CrmStatus | null {
+/**
+ * The Sheet's status words → the panel's statuses. Order matters ("sin
+ * enviar" before "envi", "respuesta automática" before "respuesta").
+ * The original words are kept too, in `sheetStatus`.
+ */
+export function statusFrom(text: string, tab: ImportTab): CrmStatus | null {
   const t = normalize(text);
-  if (tab === "prospectos" && !t) return "prospecto";
-  if (tab === "borradores" && !t) return "borrador";
-  if (!t) return null;
+  if (!t) return tab === "prospectos" ? "prospecto" : null;
   if (t.includes("descart") || t.includes("no interes") || t.includes("rechaz")) return "descartado";
   if (t.includes("confirm") || t.includes("contrat")) return "confirmado";
   if (t.includes("tentativ")) return "fecha_tentativa";
-  if (t.includes("rebot")) return "rebote";
-  if (t.includes("respond") || t.includes("respuesta")) return "respuesta";
-  if (t.includes("convers") || t.includes("negoci")) return "en_conversacion";
   if (t.includes("borrador")) return "borrador";
-  if (t.includes("prospect") || t.includes("sin contact")) return "prospecto";
-  if (t.includes("envi") || t.includes("radicad")) return "enviado";
+  if (t.includes("sin enviar") || t.includes("sin contact") || t.includes("prospect")) return "prospecto";
+  if (t.includes("rebot")) return "rebote";
+  if (t.includes("automatic")) return "enviado"; // an auto-acknowledgement is not an answer
+  if (t.includes("respuesta util") || t.includes("respond") || t === "respuesta") return "respuesta";
+  if (t.includes("derivad") || t.includes("acuse") || t.includes("convers") || t.includes("negoci")) return "en_conversacion";
+  if (t.includes("radicad") || t.includes("envi")) return "enviado";
   return null;
 }
 
-const PUBLIC_HINTS = /\b(alcaldia|gobernacion|secretaria|municipio|concejo|asamblea|instituto|inder|ie|institucion educativa|colegio oficial|universidad nacional|universidad de antioquia|policia|ejercito|hospital|ese|caja de compensacion)\b/;
+const PUBLIC_HINTS = /\b(alcaldia|gobernacion|secretaria|municipio|municipalidad|intendencia|concejo|instituto|inder|institucion educativa|ministerio|policia|ejercito|hospital)\b/;
 
 function sectorFrom(text: string, entity: string): { sector: CrmSector; inferred: boolean } {
   const t = normalize(text);
@@ -194,11 +261,12 @@ function sectorFrom(text: string, entity: string): { sector: CrmSector; inferred
   return { sector: PUBLIC_HINTS.test(normalize(entity)) ? "publico" : "privado", inferred: true };
 }
 
-function eventKindFrom(text: string): Exclude<CrmEventKind, "cambio_estado"> | null {
+function eventKindFrom(text: string): CrmImportEvent["kind"] | null {
   const t = normalize(text);
   if (t.includes("reenv")) return "reenvio";
   if (t.includes("rebot")) return "rebote";
   if (t.includes("radicad")) return "radicado";
+  if (t.includes("borrador")) return "borrador";
   if (t.includes("respu") || t.includes("respond")) return "respuesta";
   if (t.includes("llam")) return "llamada";
   if (t.includes("envi")) return "envio";
@@ -206,98 +274,131 @@ function eventKindFrom(text: string): Exclude<CrmEventKind, "cambio_estado"> | n
   return null;
 }
 
+/** A filing number (CR2026069235, EXT-QUILLA-2026-0278569, R2026126000700), not a person's name. */
+export function looksLikeRadicado(value: string): boolean {
+  const v = value.trim();
+  return !/\s/.test(v) && (v.match(/\d/g)?.length ?? 0) >= 6;
+}
+
+/** The Gmail thread id at the end of a Gmail link, so the same thread is recognized twice. */
+function threadId(url: string | null | undefined): string | null {
+  if (!url) return null;
+  return url.match(/#[a-z]+\/([A-Za-z0-9]+)\s*$/)?.[1] ?? null;
+}
+
 export function contactKey(entity: string, city: string): string {
   return `${normalize(entity)}|${normalize(city)}`;
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const isGmail = (url: string) => url.startsWith("https://mail.google.com/");
 
 // ----------------------------------------------------------------- plan
 
 interface Draft {
   key: string;
   sourceTab: CrmImportContact["sourceTab"];
-  fields: CrmContactPatch & { entityName: string };
-  sends: { date: string; row: number; bounced: boolean }[];
+  fields: CrmImportContact["fields"];
+  draftRef: string | null;
+  send: { date: string; email: string | null; link: string | null } | null;
+  reply: { date: string; link: string | null; radicado: string | null; summary: string } | null;
 }
 
-/** Builds the plan from each tab's CSV text (a missing tab = not imported). */
-export function buildImportPlan(csv: Partial<Record<ImportTab, string>>): ImportPlan {
+/**
+ * Builds the plan from each tab's CSV text (a missing tab = not imported).
+ * `asOf` dates the draft emails, which carry no date in the Sheet.
+ */
+export function buildImportPlan(csv: Partial<Record<ImportTab, string>>, asOf = "1970-01-01"): ImportPlan {
   const warnings: ImportWarning[] = [];
   const rowsRead = { seguimiento: 0, prospectos: 0, borradores: 0, historial: 0 };
   const unknownColumns: Record<ImportTab, string[]> = { seguimiento: [], prospectos: [], borradores: [], historial: [] };
-  const drafts = new Map<string, Draft>();
+  const statusMapping: Record<string, CrmStatus> = {};
+  const contacts = new Map<string, Draft>();
   const events = new Map<string, CrmImportEvent>();
   const warn = (tab: ImportTab, row: number, message: string) => warnings.push({ tab, row, message });
 
-  const addEvent = (e: Omit<CrmImportEvent, "externalKey">) => {
-    const externalKey = [e.contactExternalKey, e.kind, e.occurredOn, e.kind === "radicado" ? normalize(e.radicado ?? "") : ""].join("|");
-    const existing = events.get(externalKey);
-    // Same event seen twice (Seguimiento + Historial): keep the richer values.
-    events.set(externalKey, {
-      externalKey,
-      ...e,
-      summary: e.summary ?? existing?.summary ?? null,
-      gmailUrl: e.gmailUrl ?? existing?.gmailUrl ?? null,
-      radicado: e.radicado ?? existing?.radicado ?? null,
-    });
+  const addEvent = (discriminator: string, e: Omit<CrmImportEvent, "externalKey">) => {
+    const externalKey = [e.contactExternalKey, e.kind, discriminator].join("|");
+    events.set(externalKey, { externalKey, ...e });
   };
 
-  // Contacts: Seguimiento first, then Borradores, then Prospectos, so a
-  // contact present in several tabs keeps its most advanced status.
-  for (const tab of ["seguimiento", "borradores", "prospectos"] as const) {
+  const tables: Partial<Record<ImportTab, Table>> = {};
+  for (const tab of IMPORT_TABS) {
     const text = csv[tab];
     if (!text) continue;
-    const [header, ...rows] = parseCsv(text);
-    if (!header) continue;
-    const { index, unknown } = mapHeader(header, tab);
-    unknownColumns[tab] = unknown;
-    if (index.entity === undefined) {
-      warn(tab, 0, "No encontré la columna de la entidad/institución: no se importa esta pestaña.");
+    const table = readTable(text, tab);
+    if (!table) {
+      warn(tab, 0, "No encontré la fila de encabezados de esta pestaña: no se importa.");
       continue;
     }
-    rows.forEach((cells, i) => {
+    tables[tab] = table;
+    unknownColumns[tab] = table.unknown;
+  }
+
+  // 1. Contacts: Seguimiento (already written to), then Prospectos.
+  for (const tab of ["seguimiento", "prospectos"] as const) {
+    const table = tables[tab];
+    if (!table) continue;
+    table.rows.forEach((cells, i) => {
       const rowNo = i + 1;
-      rowsRead[tab]++;
-      const get = (f: Field) => (index[f] === undefined ? "" : (cells[index[f]!] ?? "").trim());
+      const get = (f: Field) => (table.index[f] === undefined ? "" : (cells[table.index[f]!] ?? "").trim());
       const entity = get("entity");
       if (!entity) {
-        warn(tab, rowNo, "Fila sin entidad: se omite.");
+        if (cells.some((c) => c.trim())) warn(tab, rowNo, "Fila sin institución: se omite.");
         return;
       }
+      rowsRead[tab]++;
       const city = get("city");
       const key = contactKey(entity, city);
-      const prev = drafts.get(key);
       const optional = (f: Field) => get(f) || undefined;
       const date = (f: Field, label: string) => {
         const raw = get(f);
         if (!raw) return undefined;
         const parsed = parseDate(raw);
-        if (!parsed) warn(tab, rowNo, `${label} no es una fecha válida («${raw}»): se deja vacía.`);
+        if (!parsed) warn(tab, rowNo, `${entity}: ${label} no es una fecha válida («${raw}»).`);
         return parsed ?? undefined;
       };
 
+      const sheetStatus = get("status");
+      const status = statusFrom(sheetStatus, tab);
+      if (sheetStatus) {
+        if (status) statusMapping[sheetStatus] = status;
+        else warn(tab, rowNo, `${entity}: no reconozco el estado «${sheetStatus}».`);
+      }
       const sector = sectorFrom(get("sector"), entity);
-      if (sector.inferred && !prev) warn(tab, rowNo, `Sector inferido como ${sector.sector} para «${entity}»: revísalo.`);
-      const status = statusFrom(get("status"), tab);
-      if (get("status") && !status) warn(tab, rowNo, `Estado no reconocido («${get("status")}»): se usa el de la pestaña.`);
+      if (sector.inferred) warn(tab, rowNo, `${entity}: sector inferido como ${sector.sector}.`);
 
       let email = optional("email");
       if (email && !EMAIL.test(email)) {
-        warn(tab, rowNo, "Correo con formato inválido: se omite.");
+        warn(tab, rowNo, `${entity}: el correo no tiene formato válido; se guarda en notas.`);
         email = undefined;
       }
-      let gmailUrl = optional("gmail");
-      if (gmailUrl && !gmailUrl.startsWith("https://mail.google.com/")) {
-        warn(tab, rowNo, "El enlace no es de Gmail: se omite.");
-        gmailUrl = undefined;
-      }
+      const gmail = optional("gmail");
+      if (gmail && !isGmail(gmail)) warn(tab, rowNo, `${entity}: el enlace del hilo no es de Gmail; se omite.`);
 
+      // "Contacto o radicado": a filing number, a person/office, or "Acuse automático".
+      const contactOrRadicado = get("contactOrRadicado");
+      const radicado = optional("radicado") ?? (contactOrRadicado && looksLikeRadicado(contactOrRadicado) ? contactOrRadicado : undefined);
+      const person =
+        optional("person") ??
+        (contactOrRadicado && !looksLikeRadicado(contactOrRadicado) && !normalize(contactOrRadicado).includes("automatic")
+          ? contactOrRadicado
+          : undefined);
+
+      const extras = [
+        get("batch") && `Tanda ${get("batch")}`,
+        get("language") && `Idioma: ${get("language")}`,
+        get("officialSource") && `Fuente oficial: ${get("officialSource")}`,
+        get("email") && !email && `Canal: ${get("email")}`,
+        get("notes"),
+      ].filter(Boolean);
+
+      const responseDate = date("responseDate", "Última respuesta");
       const fields: Draft["fields"] = {
         entityName: entity,
         sector: sector.sector,
         entityType: optional("entityType"),
-        personName: optional("person"),
+        personName: person,
         personRole: optional("role"),
         email,
         phone: optional("phone"),
@@ -305,140 +406,227 @@ export function buildImportPlan(csv: Partial<Record<ImportTab, string>>): Import
         country: optional("country") ?? "Colombia",
         department: optional("department"),
         city: city || undefined,
-        status: status ?? (tab === "seguimiento" ? "enviado" : tab === "borradores" ? "borrador" : "prospecto"),
+        status: status ?? (tab === "seguimiento" ? "enviado" : "prospecto"),
+        sheetStatus: sheetStatus || undefined,
         tentativeDate: date("tentativeDate", "Fecha tentativa"),
         confirmedDate: date("confirmedDate", "Fecha confirmada"),
-        responseSummary: optional("response"),
-        radicado: optional("radicado"),
-        gmailUrl,
+        responseSummary: responseDate ? `${sheetStatus || "Respuesta"} (${responseDate.split("-").reverse().join("/")})` : optional("response"),
+        radicado,
+        gmailUrl: gmail && isGmail(gmail) ? gmail : undefined,
         nextAction: optional("nextAction"),
         nextActionDate: date("nextActionDate", "Fecha de próxima acción"),
-        notes: optional("notes"),
+        notes: extras.length ? extras.join(" · ") : undefined,
       };
-
       if (fields.confirmedDate && fields.status !== "confirmado") {
-        warn(tab, rowNo, "Tiene fecha confirmada pero el estado no es «Confirmado»: se guarda como fecha tentativa.");
+        warn(tab, rowNo, `${entity}: tiene fecha confirmada pero no está confirmado; se guarda como tentativa.`);
         fields.tentativeDate = fields.tentativeDate ?? fields.confirmedDate;
         fields.confirmedDate = undefined;
       }
 
       const sendDate = tab === "seguimiento" ? date("sentDate", "Fecha de envío") : undefined;
-      if (tab === "seguimiento" && !sendDate) warn(tab, rowNo, `«${entity}» no tiene fecha de envío.`);
+      if (tab === "seguimiento" && !sendDate) warn(tab, rowNo, `${entity}: no tiene fecha de envío.`);
+      const replyLink = get("replyUrl");
 
-      if (!prev) {
-        drafts.set(key, { key, sourceTab: tab, fields, sends: sendDate ? [{ date: sendDate, row: rowNo, bounced: status === "rebote" }] : [] });
+      if (contacts.has(key)) {
+        warn(tab, rowNo, `${entity} (${city}) aparece dos veces: se une en un solo contacto.`);
+        const prev = contacts.get(key)!;
+        for (const [k, v] of Object.entries(fields)) if (v !== undefined && (prev.fields as Record<string, unknown>)[k] === undefined) (prev.fields as Record<string, unknown>)[k] = v;
         return;
       }
-      if (prev.sourceTab !== tab && tab !== "seguimiento") {
-        // Already known from a more advanced tab: only fill blanks.
-        for (const [k, v] of Object.entries(fields) as [keyof Draft["fields"], unknown][]) {
-          if (v !== undefined && prev.fields[k] === undefined) (prev.fields as Record<string, unknown>)[k] = v;
-        }
-        return;
-      }
-      // A second Seguimiento row for the same institution (e.g. a resend):
-      // later non-empty values win, every send is kept.
-      for (const [k, v] of Object.entries(fields) as [keyof Draft["fields"], unknown][]) {
-        if (v !== undefined) (prev.fields as Record<string, unknown>)[k] = v;
-      }
-      if (sendDate) prev.sends.push({ date: sendDate, row: rowNo, bounced: status === "rebote" });
+      contacts.set(key, {
+        key,
+        sourceTab: tab,
+        fields,
+        draftRef: get("draftRef") ? normalize(get("draftRef")).replace(/\D/g, "") || null : null,
+        send: sendDate ? { date: sendDate, email: email ?? null, link: gmail && isGmail(gmail) ? gmail : null } : null,
+        reply: responseDate
+          ? {
+              date: responseDate,
+              link: replyLink && isGmail(replyLink) ? replyLink : null,
+              radicado: radicado ?? null,
+              summary: [sheetStatus, person && `Contacto: ${person}`].filter(Boolean).join(" · ") || "Respuesta",
+            }
+          : null,
+      });
     });
   }
 
-  // Sends from Seguimiento: the first is an "envío", the rest "reenvío".
-  for (const draft of drafts.values()) {
-    draft.sends.sort((a, b) => a.date.localeCompare(b.date));
-    draft.sends.forEach((send, i) => {
-      addEvent({
-        contactExternalKey: draft.key,
-        kind: i === 0 ? "envio" : "reenvio",
-        occurredOn: send.date,
-        summary: null,
-        gmailUrl: i === draft.sends.length - 1 ? draft.fields.gmailUrl ?? null : null,
-        radicado: null,
-      });
-      // That send bounced (its row's status says so): log the bounce too.
-      if (send.bounced) {
-        addEvent({ contactExternalKey: draft.key, kind: "rebote", occurredOn: send.date, summary: null, gmailUrl: null, radicado: null });
-      }
-    });
-    if (draft.fields.radicado && draft.sends.length > 0) {
-      addEvent({
-        contactExternalKey: draft.key,
-        kind: "radicado",
-        occurredOn: draft.sends[draft.sends.length - 1].date,
-        summary: null,
-        gmailUrl: null,
-        radicado: draft.fields.radicado,
-      });
-    }
-  }
-
-  // Historial: one event per row, attached by entity (+ city when given).
-  const historial = csv.historial;
+  // 2. Historial: rows attach by institution + city, or by country + city when there's no institution column.
+  const historial = tables.historial;
+  const historyThreads = new Map<string, Set<string>>(); // contact → Gmail thread ids already in Historial
   if (historial) {
-    const [header, ...rows] = parseCsv(historial);
-    const { index, unknown } = header ? mapHeader(header, "historial") : { index: {}, unknown: [] };
-    unknownColumns.historial = unknown;
-    if (header && index.entity === undefined) warn("historial", 0, "No encontré la columna de la entidad: no se importa el historial.");
-    else if (header) {
-      rows.forEach((cells, i) => {
-        const rowNo = i + 1;
-        rowsRead.historial++;
-        const get = (f: Field) => (index[f] === undefined ? "" : (cells[index[f]!] ?? "").trim());
-        const entity = get("entity");
-        const city = get("city");
-        let key = contactKey(entity, city);
-        if (!drafts.has(key)) {
-          // No city in Historial: match the one contact with that entity name.
-          const byName = [...drafts.values()].filter((d) => normalize(d.fields.entityName) === normalize(entity));
-          if (byName.length === 1) key = byName[0].key;
-          else {
-            warn("historial", rowNo, byName.length > 1
-              ? `«${entity}» existe en varias ciudades: agrega la ciudad en el historial.`
-              : `«${entity}» no está en Seguimiento, Prospectos ni Borradores: se omite.`);
-            return;
-          }
-        }
-        const kind = eventKindFrom(get("eventKind"));
-        const occurredOn = parseDate(get("eventDate"));
-        if (!kind || !occurredOn) {
-          warn("historial", rowNo, `Evento sin tipo o fecha reconocible («${get("eventKind")}», «${get("eventDate")}»): se omite.`);
+    historial.rows.forEach((cells, i) => {
+      const rowNo = i + 1;
+      const get = (f: Field) => (historial.index[f] === undefined ? "" : (cells[historial.index[f]!] ?? "").trim());
+      if (!cells.some((c) => c.trim())) return;
+      rowsRead.historial++;
+      const entity = get("entity");
+      const city = get("city");
+      const country = get("country");
+      let key: string | null = entity ? contactKey(entity, city) : null;
+      if (!key || !contacts.has(key)) {
+        const candidates = [...contacts.values()].filter(
+          (c) =>
+            normalize(c.fields.city ?? "") === normalize(city) &&
+            (!country || normalize(c.fields.country ?? "") === normalize(country)) &&
+            (!entity || normalize(c.fields.entityName) === normalize(entity)),
+        );
+        if (candidates.length !== 1) {
+          warn("historial", rowNo, candidates.length > 1
+            ? `${city}: hay ${candidates.length} instituciones en esa ciudad; agrega la institución.`
+            : `${entity || city}: no está en Seguimiento ni en Prospectos; se omite.`);
           return;
         }
-        let gmailUrl: string | null = get("gmail") || null;
-        if (gmailUrl && !gmailUrl.startsWith("https://mail.google.com/")) gmailUrl = null;
-        addEvent({
-          contactExternalKey: key,
-          kind,
-          occurredOn,
-          summary: get("eventDetail") || get("response") || get("notes") || null,
-          gmailUrl,
-          radicado: get("radicado") || null,
-        });
+        key = candidates[0].key;
+      }
+      const kind = eventKindFrom(get("eventKind"));
+      const occurredOn = parseDate(get("eventDate"));
+      if (!kind || !occurredOn) {
+        warn("historial", rowNo, `Movimiento sin tipo o fecha reconocible («${get("eventKind")}», «${get("eventDate")}»): se omite.`);
+        return;
+      }
+      const detail = get("eventDetail");
+      const source = get("eventSource");
+      const link = source && isGmail(source) ? source : null;
+      const radicado = get("radicado") || (kind === "radicado" && looksLikeRadicado(detail) ? detail : "") || null;
+      const thread = threadId(link);
+      if (thread) {
+        const set = historyThreads.get(key) ?? new Set<string>();
+        set.add(thread);
+        historyThreads.set(key, set);
+      }
+      addEvent(thread ?? `${occurredOn}|${normalize(get("email"))}|${rowNo}`, {
+        contactExternalKey: key,
+        kind,
+        occurredOn,
+        email: get("email") || null,
+        summary: kind === "radicado" && radicado === detail ? null : detail || null,
+        gmailUrl: link,
+        radicado,
       });
+      if (radicado) {
+        const contact = contacts.get(key)!;
+        contact.fields.radicado = contact.fields.radicado ?? radicado;
+      }
+    });
+  }
+
+  // 3. Sends and replies from Seguimiento, unless Historial already has that same Gmail thread.
+  for (const contact of contacts.values()) {
+    const seen = historyThreads.get(contact.key) ?? new Set<string>();
+    const contactEvents = () => [...events.values()].filter((e) => e.contactExternalKey === contact.key);
+
+    if (contact.send) {
+      const thread = threadId(contact.send.link);
+      if (!thread || !seen.has(thread)) {
+        addEvent(thread ?? contact.send.date, {
+          contactExternalKey: contact.key,
+          kind: "envio",
+          occurredOn: contact.send.date,
+          email: contact.send.email,
+          summary: null,
+          gmailUrl: contact.send.link,
+          radicado: null,
+        });
+      }
+    }
+    // A bounce in Historial means an email was sent before it: if that
+    // first send isn't recorded anywhere, add it (to the bounced address).
+    for (const bounce of contactEvents().filter((e) => e.kind === "rebote")) {
+      const hasEarlierSend = contactEvents().some((e) => e.kind === "envio" && e.occurredOn <= bounce.occurredOn);
+      if (!hasEarlierSend) {
+        addEvent(`original|${bounce.occurredOn}|${normalize(bounce.email ?? "")}`, {
+          contactExternalKey: contact.key,
+          kind: "envio",
+          occurredOn: bounce.occurredOn,
+          email: bounce.email,
+          summary: "Envío original (rebotó)",
+          gmailUrl: null,
+          radicado: null,
+        });
+      }
+    }
+    if (contact.reply) {
+      const thread = threadId(contact.reply.link);
+      if (!thread || !seen.has(thread)) {
+        const isRadicado = Boolean(contact.reply.radicado);
+        addEvent(thread ?? contact.reply.date, {
+          contactExternalKey: contact.key,
+          kind: isRadicado ? "radicado" : "respuesta",
+          occurredOn: contact.reply.date,
+          email: null,
+          summary: contact.reply.summary,
+          gmailUrl: contact.reply.link,
+          radicado: contact.reply.radicado,
+        });
+      }
     }
   }
 
-  const contacts: CrmImportContact[] = [...drafts.values()].map((d) => ({
+  // 4. Borradores: unsent emails, attached to their contact by draft number, else by address.
+  let drafts = 0;
+  const borradores = tables.borradores;
+  if (borradores) {
+    borradores.rows.forEach((cells, i) => {
+      const rowNo = i + 1;
+      const get = (f: Field) => (borradores.index[f] === undefined ? "" : (cells[borradores.index[f]!] ?? "").trim());
+      if (!cells.some((c) => c.trim())) return;
+      rowsRead.borradores++;
+      const number = get("draftNumber").replace(/\D/g, "");
+      const to = get("draftTo").toLowerCase();
+      const cc = get("draftCc").toLowerCase();
+      const byNumber = number ? [...contacts.values()].filter((c) => c.draftRef === number) : [];
+      const byEmail = [...contacts.values()].filter((c) => {
+        const e = (c.fields.email ?? "").toLowerCase();
+        return e && (e === to || e === cc);
+      });
+      const match = byNumber.length === 1 ? byNumber[0] : byEmail.length === 1 ? byEmail[0] : null;
+      if (!match) {
+        warn("borradores", rowNo, `Borrador ${number || "?"} (${get("draftDestination")}): no sé a qué contacto pertenece; se omite.`);
+        return;
+      }
+      const sent = statusFrom(get("status"), "borradores") === "enviado";
+      if (sent) return; // already sent: it's in Seguimiento
+      drafts++;
+      const subject = get("draftSubject");
+      const text = get("draftText");
+      addEvent(number || normalize(subject), {
+        contactExternalKey: match.key,
+        kind: "borrador",
+        occurredOn: asOf,
+        email: [to, cc && `copia ${cc}`].filter(Boolean).join(" · ") || null,
+        summary: [number && `Borrador ${number}`, subject && `Asunto: ${subject}`, text].filter(Boolean).join("\n\n") || null,
+        gmailUrl: null,
+        radicado: null,
+      });
+      // A pending draft for someone already contacted means the next move is ours.
+      if (match.fields.status === "en_conversacion") match.fields.status = "respuesta";
+      if (match.fields.status === "prospecto") match.fields.status = "borrador";
+    });
+  }
+
+  const contactList: CrmImportContact[] = [...contacts.values()].map((d) => ({
     externalKey: d.key,
-    sourceTab: d.sourceTab as CrmImportContact["sourceTab"],
+    sourceTab: d.sourceTab,
     fields: d.fields,
   }));
   const eventList = [...events.values()];
-  const contacted = new Set(eventList.filter((e) => e.kind === "envio" || e.kind === "reenvio").map((e) => e.contactExternalKey));
+  const sendEvents = eventList.filter((e) => e.kind === "envio" || e.kind === "reenvio");
+  const contacted = new Set(sendEvents.map((e) => e.contactExternalKey));
 
   return {
-    contacts,
+    contacts: contactList,
     events: eventList,
     warnings,
     summary: {
       contactedContacts: contacted.size,
-      sends: eventList.filter((e) => e.kind === "envio" || e.kind === "reenvio").length,
-      prospects: contacts.filter((c) => c.fields.status === "prospecto").length,
-      drafts: contacts.filter((c) => c.fields.status === "borrador").length,
+      sends: sendEvents.length,
+      prospects: contactList.filter((c) => c.sourceTab === "prospectos" && !contacted.has(c.externalKey)).length,
+      drafts,
       rowsRead,
       unknownColumns,
+      statusMapping,
     },
   };
 }
+

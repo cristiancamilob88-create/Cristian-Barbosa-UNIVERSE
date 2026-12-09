@@ -34,7 +34,7 @@ export const CRM_STATUS_LABEL: Record<CrmStatus, string> = {
   descartado: "Descartado",
 };
 
-export const CRM_EVENT_KINDS = ["envio", "respuesta", "rebote", "reenvio", "radicado", "llamada", "nota", "cambio_estado"] as const;
+export const CRM_EVENT_KINDS = ["envio", "respuesta", "rebote", "reenvio", "radicado", "llamada", "nota", "borrador", "cambio_estado"] as const;
 export type CrmEventKind = (typeof CRM_EVENT_KINDS)[number];
 
 export const CRM_EVENT_LABEL: Record<CrmEventKind, string> = {
@@ -45,6 +45,7 @@ export const CRM_EVENT_LABEL: Record<CrmEventKind, string> = {
   radicado: "Radicado",
   llamada: "Llamada",
   nota: "Nota",
+  borrador: "Borrador sin enviar",
   cambio_estado: "Cambio de estado",
 };
 
@@ -67,6 +68,8 @@ export interface CrmContact {
   department: string | null;
   city: string | null;
   status: CrmStatus;
+  /** The Sheet's own words for the stage ("Derivado", "Acuse humano"…), set by the import. */
+  sheetStatus: string | null;
   tentativeDate: string | null;
   confirmedDate: string | null;
   responseSummary: string | null;
@@ -84,6 +87,8 @@ export interface CrmEvent {
   contactId: string;
   kind: CrmEventKind;
   occurredOn: string;
+  /** The address that email went to. */
+  email: string | null;
   summary: string | null;
   gmailUrl: string | null;
   radicado: string | null;
@@ -94,6 +99,8 @@ export interface CrmWhatsNext {
   overdue: CrmContact[];
   upcoming: CrmContact[];
   pendingResponses: CrmContact[];
+  /** Drafts written and waiting to be approved and sent by hand. */
+  drafts: CrmContact[];
   confirmed: CrmContact[];
 }
 
@@ -150,6 +157,7 @@ export const crmEventCreateSchema = z
   .object({
     kind: z.enum(CRM_EVENT_KINDS).exclude(["cambio_estado"]),
     occurredOn: isoDate,
+    email: z.string().trim().email().max(200).nullable().optional(),
     summary: text(2000).nullable().optional(),
     gmailUrl: gmailUrl.nullable().optional(),
     radicado: text(100).nullable().optional(),

@@ -62,7 +62,7 @@ function WhatsNext() {
 
   if (state.status === "loading") return <LoadingBlock />;
   if (state.status === "error") return <ErrorBlock message={state.message} />;
-  const { today, overdue, upcoming, pendingResponses, confirmed } = state.data;
+  const { today, overdue, upcoming, pendingResponses, drafts, confirmed } = state.data;
 
   const section = (title: string, note: string, rows: CrmContact[], empty: string) => (
     <section className="flex flex-col gap-3">
@@ -88,6 +88,12 @@ function WhatsNext() {
     <div className="flex flex-col gap-10">
       {section("Acciones vencidas", "La fecha de la próxima acción ya pasó.", overdue, "Nada vencido.")}
       {section("Respuestas pendientes de acción", "Respondieron y nos toca a nosotros.", pendingResponses, "No hay respuestas esperando acción.")}
+      {section(
+        "Borradores sin enviar",
+        "Correos escritos que esperan tu aprobación para enviarlos a mano desde Gmail.",
+        drafts,
+        "No hay borradores pendientes.",
+      )}
       {section("Próximas acciones", "En los próximos 14 días.", upcoming, "Nada programado para las próximas dos semanas.")}
       {section(
         "Fechas confirmadas",

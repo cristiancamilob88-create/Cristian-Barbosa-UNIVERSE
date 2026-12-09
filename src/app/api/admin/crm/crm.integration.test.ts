@@ -159,14 +159,20 @@ describe("CRM import", () => {
   it("simulates without writing, and a repeated import duplicates nothing", async () => {
     const pool = getTestPool();
     await pool.query("truncate table crm_event, crm_contact cascade");
+    const G = "https://mail.google.com/mail/u/?authuser=x#all/";
     const plan = buildImportPlan({
       seguimiento: [
-        "Entidad,Ciudad,Fecha de envío,Estado,Radicado",
-        "Alcaldía de Sabaneta,Sabaneta,2026-11-03,Rebotó,",
-        "Alcaldía de Sabaneta,Sabaneta,2026-11-05,Reenviado,CR2026069235",
-        "Colegio Prueba,Envigado,2026-11-05,Enviado,",
+        ",País,Ciudad,Institución,Sector,Estado,Correo de envío,Contacto o radicado,Fecha de envío,Hilo enviado",
+        `,Colombia,Sabaneta,Alcaldía de Sabaneta,Pública,Radicado,contactenos@ficticia.test,CR2026069235,06/12/2026,${G}reenvio`,
+        `,Colombia,Envigado,Colegio Prueba,Privada,Enviado,colegio@ficticia.test,,06/12/2026,${G}envio2`,
       ].join("\n"),
-      prospectos: "Entidad,Ciudad\nAlcaldía de Girardota,Girardota",
+      prospectos: "Institución,Ciudad,Estado\nAlcaldía de Girardota,Girardota,Sin enviar",
+      historial: [
+        ",Fecha,País,Ciudad,Movimiento,Correo,Detalle,Fuente",
+        `,06/12/2026,Colombia,Sabaneta,Rebote,original@ficticia.test,Devuelto,${G}rebote`,
+        `,06/12/2026,Colombia,Sabaneta,Reenvío,contactenos@ficticia.test,Mismo prospecto,${G}reenvio`,
+        `,09/12/2026,Colombia,Sabaneta,Radicado,notificaciones@ficticia.test,CR2026069235,${G}radicado`,
+      ].join("\n"),
     });
 
     const dry = await applyImportPlan(pool, plan, { dryRun: true });
@@ -196,7 +202,7 @@ describe("CRM import", () => {
   it("a re-import never undoes an edit made in the panel (unless overwrite)", async () => {
     const pool = getTestPool();
     await pool.query("truncate table crm_event, crm_contact cascade");
-    const plan = buildImportPlan({ seguimiento: "Entidad,Ciudad,Fecha de envío,Estado\nColegio Prueba,Envigado,2026-11-05,Enviado" });
+    const plan = buildImportPlan({ seguimiento: "Institución,Ciudad,Fecha de envío,Estado\nColegio Prueba,Envigado,2026-11-05,Enviado" });
     await applyImportPlan(pool, plan, { dryRun: false });
     await pool.query("update crm_contact set status = 'respuesta', next_action = 'Enviar cotización'");
 

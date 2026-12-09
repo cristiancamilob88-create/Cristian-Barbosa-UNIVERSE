@@ -40,6 +40,7 @@ export function ContactCard({ id }: { id: string }) {
     ["Dirección exacta de envío", contact.shippingAddress],
     ["Lugar", [contact.city, contact.department, contact.country].filter(Boolean).join(", ")],
     ["Sector", CRM_SECTOR_LABEL[contact.sector]],
+    ["Estado en la hoja", contact.sheetStatus],
     ["Fecha tentativa", contact.tentativeDate ? `${formatDay(contact.tentativeDate)} (no es contratación)` : null],
     ["Fecha confirmada", contact.confirmedDate ? formatDay(contact.confirmedDate) : null],
     ["Respuesta", contact.responseSummary],
@@ -91,7 +92,8 @@ export function ContactCard({ id }: { id: string }) {
               <li key={e.id} className="text-sm">
                 <span className="text-steel">{formatDay(e.occurredOn)}</span> ·{" "}
                 <span className="font-semibold text-chalk">{CRM_EVENT_LABEL[e.kind]}</span>
-                {e.summary ? <span className="text-steel"> · {e.summary}</span> : null}
+                {e.email ? <span className="text-chalk"> → {e.email}</span> : null}
+                {e.summary ? <span className="whitespace-pre-line text-steel"> · {e.summary}</span> : null}
                 {e.radicado ? <span className="text-steel"> · Radicado {e.radicado}</span> : null}
                 {e.gmailUrl ? (
                   <>
@@ -133,6 +135,7 @@ function EventForm({ id, onAdded }: { id: string; onAdded: () => Promise<unknown
   const [occurredOn, setOccurredOn] = useState(() => colombiaToday());
   const [summary, setSummary] = useState("");
   const [radicado, setRadicado] = useState("");
+  const [email, setEmail] = useState("");
   const [gmailUrl, setGmailUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -148,8 +151,10 @@ function EventForm({ id, onAdded }: { id: string; onAdded: () => Promise<unknown
         summary: summary.trim() || null,
         radicado: radicado.trim() || null,
         gmailUrl: gmailUrl.trim() || null,
+        email: email.trim() || null,
       });
       setSummary("");
+      setEmail("");
       setRadicado("");
       setGmailUrl("");
       await onAdded();
@@ -176,7 +181,11 @@ function EventForm({ id, onAdded }: { id: string; onAdded: () => Promise<unknown
         Fecha
         <input className={inputClass} type="date" value={occurredOn} onChange={(e) => setOccurredOn(e.target.value)} required />
       </label>
-      <label className={`${labelClass} sm:col-span-3`}>
+      <label className={labelClass}>
+        Correo usado
+        <input className={inputClass} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="a quién se envió" />
+      </label>
+      <label className={`${labelClass} sm:col-span-2`}>
         Detalle
         <input className={inputClass} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Qué pasó" />
       </label>

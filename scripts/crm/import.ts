@@ -18,6 +18,10 @@ import path from "node:path";
 import pg from "pg";
 import { buildImportPlan, IMPORT_TABS, type ImportTab } from "../../src/server/crm/importPlan";
 import { applyImportPlan } from "../../src/server/crm/importApply";
+import { colombiaToday } from "../../src/config/upcomingShows";
+
+/** Same-day order of a send's steps. */
+const STEP = ["envio", "rebote", "reenvio", "respuesta", "radicado", "borrador"];
 
 const EXPECTED = { contactedContacts: 27, sends: 28, prospects: 14, drafts: 6 };
 
@@ -46,7 +50,7 @@ async function main() {
     process.exit(1);
   }
 
-  const plan = buildImportPlan(csv);
+  const plan = buildImportPlan(csv, colombiaToday());
   const s = plan.summary;
   console.log(`\n${apply ? "IMPORTACIÓN REAL" : "SIMULACIÓN (no se escribe nada)"}${overwrite ? " · la hoja reemplaza lo existente" : ""}`);
   console.log(`Pestañas leídas: ${found.join(", ")}`);
@@ -59,15 +63,25 @@ async function main() {
   const check = (label: string, expected: number, got: number) =>
     console.log(`  ${got === expected ? "OK " : "!! "} ${label}: ${expected} → ${got}`);
   check("contactos abordados", EXPECTED.contactedContacts, s.contactedContacts);
-  check("envíos", EXPECTED.sends, s.sends);
+  check("correos enviados", EXPECTED.sends, s.sends);
   check("prospectos sin contactar", EXPECTED.prospects, s.prospects);
   check("borradores sin enviar", EXPECTED.drafts, s.drafts);
+
+  console.log("\nCómo leí los estados de la hoja:");
+  for (const [sheet, status] of Object.entries(s.statusMapping)) console.log(`  «${sheet}» → ${status}`);
+  const byStatus = new Map<string, number>();
+  for (const c of plan.contacts) byStatus.set(c.fields.status ?? "?", (byStatus.get(c.fields.status ?? "?") ?? 0) + 1);
+  console.log(`Contactos por estado: ${[...byStatus].map(([k, n]) => `${k} ${n}`).join(" · ")}`);
 
   const sabaneta = plan.contacts.filter((c) => /sabaneta/i.test(`${c.fields.entityName} ${c.fields.city ?? ""}`));
   console.log(`\nSabaneta: ${sabaneta.length} contacto(s)`);
   for (const c of sabaneta) {
-    const kinds = plan.events.filter((e) => e.contactExternalKey === c.externalKey).map((e) => `${e.kind} ${e.occurredOn}`);
-    console.log(`  ${c.fields.entityName} · estado ${c.fields.status} · radicado ${c.fields.radicado ?? "—"} · historial: ${kinds.join(", ") || "—"}`);
+    console.log(`  ${c.fields.entityName} (${c.fields.city}) · estado ${c.fields.status} («${c.fields.sheetStatus ?? ""}») · radicado ${c.fields.radicado ?? "—"}`);
+    const history = plan.events
+      .filter((e) => e.contactExternalKey === c.externalKey)
+      .sort((a, b) => a.occurredOn.localeCompare(b.occurredOn) || STEP.indexOf(a.kind) - STEP.indexOf(b.kind));
+    // The institution's own public addresses only (no person's data): useful to verify which address bounced.
+    for (const e of history) console.log(`    ${e.occurredOn} · ${e.kind}${e.email ? ` → ${e.email}` : ""}${e.radicado ? ` · ${e.radicado}` : ""}`);
   }
 
   if (plan.warnings.length) {

@@ -34,6 +34,10 @@ create table crm_contact (
   department text,
   city text,
 
+  -- The Sheet's own wording for where the process stands ("Respuesta
+  -- útil", "Derivado", "Acuse humano"…), kept verbatim next to the
+  -- normalized status so no nuance is lost in the import.
+  sheet_status text,
   status text not null default 'prospecto' check (status in (
     'prospecto',        -- identified, never contacted
     'borrador',         -- proposal drafted, not sent
@@ -76,9 +80,12 @@ create table crm_event (
   -- duplicates an event; events added in the panel leave it null.
   external_key text unique,
   kind text not null check (kind in (
-    'envio', 'respuesta', 'rebote', 'reenvio', 'radicado', 'llamada', 'nota', 'cambio_estado'
+    'envio', 'respuesta', 'rebote', 'reenvio', 'radicado', 'llamada', 'nota', 'borrador', 'cambio_estado'
   )),
   occurred_on date not null,
+  -- The address this email went to (a send, a resend, a bounce…): the
+  -- same institution can be written to at more than one address.
+  email text,
   summary text,
   gmail_url text check (gmail_url is null or gmail_url like 'https://mail.google.com/%'),
   radicado text,

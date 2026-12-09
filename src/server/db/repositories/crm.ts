@@ -27,7 +27,7 @@ type Db = Pool | PoolClient;
 
 const CONTACT_COLUMNS = `
   id, external_key, entity_name, sector, entity_type, person_name, person_role, email, phone,
-  shipping_address, country, department, city, status,
+  shipping_address, country, department, city, status, sheet_status,
   to_char(tentative_date, 'YYYY-MM-DD') as tentative_date,
   to_char(confirmed_date, 'YYYY-MM-DD') as confirmed_date,
   response_summary, radicado, gmail_url, next_action,
@@ -49,6 +49,7 @@ interface ContactRow {
   department: string | null;
   city: string | null;
   status: CrmStatus;
+  sheet_status: string | null;
   tentative_date: string | null;
   confirmed_date: string | null;
   response_summary: string | null;
@@ -77,6 +78,7 @@ function toContact(row: ContactRow): CrmContact {
     department: row.department,
     city: row.city,
     status: row.status,
+    sheetStatus: row.sheet_status,
     tentativeDate: row.tentative_date,
     confirmedDate: row.confirmed_date,
     responseSummary: row.response_summary,
@@ -95,6 +97,7 @@ interface EventRow {
   contact_id: string;
   kind: CrmEventKind;
   occurred_on: string;
+  email: string | null;
   summary: string | null;
   gmail_url: string | null;
   radicado: string | null;
@@ -106,6 +109,7 @@ function toEvent(row: EventRow): CrmEvent {
     contactId: row.contact_id,
     kind: row.kind,
     occurredOn: row.occurred_on,
+    email: row.email,
     summary: row.summary,
     gmailUrl: row.gmail_url,
     radicado: row.radicado,
@@ -180,8 +184,12 @@ export async function getCrmContact(db: Db, id: string): Promise<{ contact: CrmC
   const contact = await db.query<ContactRow>(`select ${CONTACT_COLUMNS} from crm_contact where id = $1`, [id]);
   if (!contact.rows[0]) return null;
   const events = await db.query<EventRow>(
-    `select id, contact_id, kind, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, summary, gmail_url, radicado
-     from crm_event where contact_id = $1 order by occurred_on desc, created_at desc`,
+    `select id, contact_id, kind, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, email, summary, gmail_url, radicado
+     from crm_event where contact_id = $1
+     -- Newest first; on the same day, the later step of a send first (radicado → reenvío → rebote → envío).
+     order by occurred_on desc,
+       array_position(array['envio','rebote','reenvio','respuesta','radicado'], kind) desc nulls first,
+       created_at desc`,
     [id],
   );
   return { contact: toContact(contact.rows[0]), events: events.rows.map(toEvent) };
@@ -207,6 +215,7 @@ export async function getCrmWhatsNext(db: Db, today: string, upcomingDays = 14):
     [today, upcomingDays],
   );
   const pendingResponses = await select("status = 'respuesta'", "next_action_date asc nulls first, entity_name asc", []);
+  const drafts = await select("status = 'borrador'", "country asc, entity_name asc", []);
   const confirmed = await select(
     "status = 'confirmado' and confirmed_date >= $1::date",
     "confirmed_date asc",
@@ -217,6 +226,7 @@ export async function getCrmWhatsNext(db: Db, today: string, upcomingDays = 14):
     overdue: overdue.rows.map(toContact),
     upcoming: upcoming.rows.map(toContact),
     pendingResponses: pendingResponses.rows.map(toContact),
+    drafts: drafts.rows.map(toContact),
     confirmed: confirmed.rows.map(toContact),
   };
 }
@@ -273,10 +283,10 @@ export async function updateCrmContact(
 
 export async function addCrmEvent(client: PoolClient, contactId: string, input: CrmEventCreate): Promise<CrmEvent> {
   const { rows } = await client.query<EventRow>(
-    `insert into crm_event (contact_id, kind, occurred_on, summary, gmail_url, radicado)
-     values ($1, $2, $3, $4, $5, $6)
-     returning id, contact_id, kind, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, summary, gmail_url, radicado`,
-    [contactId, input.kind, input.occurredOn, input.summary ?? null, input.gmailUrl ?? null, input.radicado ?? null],
+    `insert into crm_event (contact_id, kind, occurred_on, email, summary, gmail_url, radicado)
+     values ($1, $2, $3, $7, $4, $5, $6)
+     returning id, contact_id, kind, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, email, summary, gmail_url, radicado`,
+    [contactId, input.kind, input.occurredOn, input.summary ?? null, input.gmailUrl ?? null, input.radicado ?? null, input.email ?? null],
   );
   await client.query("update crm_contact set updated_at = now() where id = $1", [contactId]);
   return toEvent(rows[0]);
@@ -288,7 +298,7 @@ export async function addCrmEvent(client: PoolClient, contactId: string, input: 
 export interface CrmImportContact {
   externalKey: string;
   sourceTab: "seguimiento" | "prospectos" | "borradores";
-  fields: CrmContactPatch & { entityName: string };
+  fields: CrmContactPatch & { entityName: string; sheetStatus?: string };
 }
 
 export interface CrmImportEvent {
@@ -296,10 +306,14 @@ export interface CrmImportEvent {
   contactExternalKey: string;
   kind: Exclude<CrmEventKind, "cambio_estado">;
   occurredOn: string;
+  email: string | null;
   summary: string | null;
   gmailUrl: string | null;
   radicado: string | null;
 }
+
+/** Import-only columns on top of the panel's patch columns. */
+const IMPORT_COLUMNS: Record<keyof CrmImportContact["fields"], string> = { ...PATCH_COLUMNS, sheetStatus: "sheet_status" };
 
 /**
  * Inserts or updates one imported contact by its external key — the
@@ -312,8 +326,8 @@ export async function upsertCrmContactByKey(
   item: CrmImportContact,
   { overwrite = false }: { overwrite?: boolean } = {},
 ): Promise<"inserted" | "updated"> {
-  const entries = Object.entries(item.fields).filter(([, v]) => v !== undefined) as [keyof CrmContactPatch, unknown][];
-  const columns = ["external_key", "source_tab", ...entries.map(([k]) => PATCH_COLUMNS[k])];
+  const entries = Object.entries(item.fields).filter(([, v]) => v !== undefined) as [keyof CrmImportContact["fields"], unknown][];
+  const columns = ["external_key", "source_tab", ...entries.map(([k]) => IMPORT_COLUMNS[k])];
   const values = [item.externalKey, item.sourceTab, ...entries.map(([, v]) => v)];
   // status/sector/country are never empty, so "fill blanks" keeps the panel's value.
   const updates = columns
@@ -333,13 +347,13 @@ export async function upsertCrmEventByKey(client: PoolClient, item: CrmImportEve
   const contact = await client.query<{ id: string }>("select id from crm_contact where external_key = $1", [item.contactExternalKey]);
   if (!contact.rows[0]) return "orphan";
   const { rows } = await client.query<{ inserted: boolean }>(
-    `insert into crm_event (external_key, contact_id, kind, occurred_on, summary, gmail_url, radicado)
-     values ($1, $2, $3, $4, $5, $6, $7)
+    `insert into crm_event (external_key, contact_id, kind, occurred_on, email, summary, gmail_url, radicado)
+     values ($1, $2, $3, $4, $5, $6, $7, $8)
      on conflict (external_key) do update set
-       contact_id = excluded.contact_id, kind = excluded.kind, occurred_on = excluded.occurred_on,
+       contact_id = excluded.contact_id, kind = excluded.kind, occurred_on = excluded.occurred_on, email = excluded.email,
        summary = excluded.summary, gmail_url = excluded.gmail_url, radicado = excluded.radicado
      returning (xmax = 0) as inserted`,
-    [item.externalKey, contact.rows[0].id, item.kind, item.occurredOn, item.summary, item.gmailUrl, item.radicado],
+    [item.externalKey, contact.rows[0].id, item.kind, item.occurredOn, item.email, item.summary, item.gmailUrl, item.radicado],
   );
   return rows[0].inserted ? "inserted" : "updated";
 }
