@@ -48,3 +48,6 @@ next-env.d.ts
 
 # CRM import CSVs (personal data) — never commit
 .crm-import/
+
+# QR images generated for events (sent to Cristian directly, not source)
+qr-out/
