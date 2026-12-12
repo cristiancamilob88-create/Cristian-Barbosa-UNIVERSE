@@ -42,6 +42,9 @@ function route(intentId: string) {
   return item;
 }
 
+const mainClass =
+  "flex items-center justify-center gap-3 bg-ink-raised p-4 font-display text-xl font-black uppercase tracking-tight text-chalk transition-colors hover:text-ember";
+
 const cardClass =
   "group flex items-center gap-4 bg-ink-raised p-4 transition-colors hover:bg-steel-dim/30";
 
@@ -85,11 +88,12 @@ export default async function RedesPage() {
 
   const training = route("intent_training");
   const shows = route("intent_shows");
-  const music = route("intent_music");
   // The rest of the universe, for "Conoce mi universo": every nav route
   // this page doesn't already feature above (coaching is /entrenar again,
   // redes is this page).
-  const featured = new Set([training, shows, music, route("intent_coaching"), route("intent_social")]);
+  const agenda = route("intent_events");
+  const instagram = bySlug.get(goLinks.instagram);
+  const featured = new Set([training, shows, agenda, route("intent_coaching"), route("intent_social")]);
   const universe = navItems.filter((item) => !featured.has(item));
 
   return (
@@ -99,59 +103,76 @@ export default async function RedesPage() {
         <Image
           src="/brand/cristian-hero-02.jpg"
           alt="Cristian Barbosa"
-          width={96}
-          height={96}
+          width={88}
+          height={88}
           priority
-          className="h-24 w-24 rounded-full object-cover bg-ink-raised"
+          className="h-22 w-22 rounded-full object-cover bg-ink-raised"
         />
         <h1 className="mt-4 font-display text-4xl font-black uppercase leading-none tracking-tight text-chalk">
           Cristian Barbosa
         </h1>
-        <p className="mt-3 text-base text-chalk">4 veces Campeón Nacional de Calistenia en Colombia</p>
+        <p className="mt-3 text-base text-chalk">Campeón nacional · Artista · Entretenimiento</p>
+        <p className="mt-1 text-base text-steel">4 veces Campeón Nacional de Calistenia en Colombia</p>
       </header>
 
-      {/* The song being promoted (2026-12-12) goes first: it's what the
-          Instagram/TikTok traffic is being sent here for right now. */}
-      <TrackedLink
-        event={{ name: "cta_click", cta: featuredSong.cta, topic: TOPIC }}
-        href={featuredSong.url}
-        external
-        className="group mt-6 block bg-ink-raised transition-colors hover:bg-steel-dim/30"
-      >
-        <span className="relative block aspect-video overflow-hidden bg-ink">
-          <Image
-            src={featuredSong.cover}
-            alt={`Portada del video de ${featuredSong.title}`}
-            fill
-            unoptimized
-            priority
-            sizes="(min-width: 640px) 576px, 100vw"
-            className="object-cover"
-          />
-          <span className="absolute inset-0 flex items-center justify-center">
-            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-ember text-ink transition-transform group-hover:scale-105">
-              <svg viewBox="0 0 24 24" aria-hidden="true" className="ml-1 h-7 w-7 fill-current">
-                <path d="M8 5v14l11-7z" />
-              </svg>
+      {/* Link-in-bio top block (Cristian's mockup, 2026-12-12): the song
+          being promoted as the one big button, then three short actions,
+          then everything else below. */}
+      <nav aria-label="Lo principal" className="mt-8 grid gap-3">
+        <TrackedLink
+          event={{ name: "cta_click", cta: featuredSong.cta, topic: TOPIC }}
+          href={featuredSong.url}
+          external
+          className="group flex items-center gap-4 bg-ember p-3 pr-5 text-ink transition-colors hover:bg-rust"
+        >
+          <span className="relative h-20 w-28 shrink-0 overflow-hidden bg-ink">
+            <Image
+              src={featuredSong.cover}
+              alt={`Portada del video de ${featuredSong.title}`}
+              fill
+              unoptimized
+              priority
+              sizes="112px"
+              className="object-cover"
+            />
+            <span className="absolute inset-0 flex items-center justify-center">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-ember text-ink">
+                <svg viewBox="0 0 24 24" aria-hidden="true" className="ml-0.5 h-5 w-5 fill-current">
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+              </span>
             </span>
           </span>
-        </span>
-        <span className="block p-5">
-          <span className="block text-base text-chalk">Nueva canción</span>
-          <span className="mt-1 block font-display text-3xl font-black uppercase leading-tight tracking-tight text-chalk">
-            {featuredSong.title}
+          <span className="min-w-0">
+            <span className="block font-display text-2xl font-black uppercase leading-none tracking-tight">
+              Escucha mi canción {featuredSong.title.replace(/^El /, "")}
+            </span>
+            <span className="mt-1 block text-base font-medium">Ven y escúchala · clip en YouTube</span>
           </span>
-          <span className="mt-1 block text-base text-chalk">Ven y escúchala. Mira el clip en YouTube →</span>
-        </span>
-      </TrackedLink>
-
-      <div className="mt-8 text-center">
-        <p className="text-base text-steel">Clases · Shows · Música · Embajador Club Nativos</p>
-        <p className="mx-auto mt-3 max-w-sm text-base text-steel">
-          Bienvenido a mi sitio web oficial. Aquí encuentras mis redes y cómo contactarme si te interesa algún
-          servicio.
-        </p>
-      </div>
+        </TrackedLink>
+        {instagram ? (
+          <GoLink slug={instagram.slug} className={mainClass}>
+            <LinkIcon name="instagram" className="h-6 w-6 shrink-0" />
+            Sígueme en Instagram
+          </GoLink>
+        ) : null}
+        <TrackedLink
+          event={{ name: "cta_click", cta: agenda.intentId, topic: TOPIC }}
+          href={agenda.href}
+          className={mainClass}
+        >
+          <LinkIcon name="show" className="h-6 w-6 shrink-0" />
+          Mira mis mejores shows
+        </TrackedLink>
+        <TrackedLink
+          event={{ name: "cta_click", cta: shows.intentId, topic: TOPIC }}
+          href={shows.href}
+          className={mainClass}
+        >
+          <LinkIcon name="home" className="h-6 w-6 shrink-0" />
+          Contrataciones y eventos
+        </TrackedLink>
+      </nav>
 
       {whatsapp ? (
         <GoLink
@@ -185,30 +206,6 @@ export default async function RedesPage() {
             <CardBody icon="facebook" title={subscription.label} detail="Suscripción exclusiva en Facebook" />
           </GoLink>
         ) : null}
-      </Section>
-
-      <Section title="Shows y eventos">
-        <TrackedLink
-          event={{ name: "cta_click", cta: shows.intentId, topic: TOPIC }}
-          href={shows.href}
-          className={cardClass}
-        >
-          <CardBody
-            icon="show"
-            title="Contrata un show en vivo"
-            detail="Eventos, discotecas, alcaldías, empresas y colegios"
-          />
-        </TrackedLink>
-      </Section>
-
-      <Section title="Música">
-        <TrackedLink
-          event={{ name: "cta_click", cta: music.intentId, topic: TOPIC }}
-          href={music.href}
-          className={cardClass}
-        >
-          <CardBody icon="music" title="Mi música" detail="Lanzamientos y la historia detrás de cada canción" />
-        </TrackedLink>
       </Section>
 
       {/* Collab reels (2026-10-11): social proof right after the main
