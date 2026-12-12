@@ -3,9 +3,12 @@ import Image from "next/image";
 import { Container } from "@/components/ui/Container";
 import { PageHero } from "@/components/layout/PageHero";
 import { TrackedLink } from "@/components/ui/TrackedLink";
+import { CheckoutLink } from "@/components/ui/CheckoutLink";
+import { Reveal } from "@/components/ui/Reveal";
 import { GoLink } from "@/components/ui/GoLink";
 import { buildMetadata } from "@/lib/seo";
 import { goLinks } from "@/config/site";
+import { formatCents } from "@/lib/format";
 
 export const metadata: Metadata = buildMetadata({
   title: "Rutina desde cero — gratis, en casa y sin equipo",
@@ -15,15 +18,15 @@ export const metadata: Metadata = buildMetadata({
 });
 
 /**
- * "Comenta RUTINA" (2026-12-01, Cristian via the video-editor session):
- * a Meta Business Suite automation DMs whoever comments RUTINA on a reel
- * the routine image plus a button to this page — through the short link
- * /rut (src/config/shortLinks.ts), so the panel counts DM visits.
+ * "Comenta RUTINA" (2026-12-01): a Meta Business Suite automation DMs
+ * whoever comments RUTINA on a reel a button to this page, through the
+ * short link /rut (src/config/shortLinks.ts).
  *
- * Static and light on purpose: people open it from Instagram's in-app
- * browser on a phone. Every exercise, dose and cue below is Cristian's
- * own (the same as the image), nothing added. Then it hands them on: the
- * free class, music, and the paid services that already exist.
+ * Reordered 2026-12-02 (Cristian: show our products and services as fast
+ * as possible, plus shows and a way into /redes): the routine first,
+ * because that's what they were promised, then what can be paid today,
+ * then shows, then the downloads. Exercises, doses and cues are
+ * Cristian's own (same as the image); prices are the ones on /servicios.
  */
 
 const exercises = [
@@ -33,69 +36,163 @@ const exercises = [
   { name: "Plancha", cue: "Cuerpo recto, abdomen firme", dose: "1 minuto" },
 ];
 
-const downloadClass =
-  "inline-flex items-center justify-center border px-5 py-3 text-sm font-semibold uppercase tracking-wide transition-colors";
+const buttonClass = "inline-flex w-fit items-center px-5 py-3 text-base font-bold text-ink transition-colors";
+const primaryClass = `${buttonClass} bg-ember hover:bg-chalk focus-visible:bg-chalk`;
+const secondaryClass = `${buttonClass} bg-chalk hover:bg-ember focus-visible:bg-ember`;
+const linkClass = "text-base text-chalk underline underline-offset-4 hover:text-ember";
+const headingClass = "font-display text-4xl font-black uppercase leading-none tracking-tight text-chalk sm:text-5xl";
+const cardTitleClass = "font-display text-2xl font-black uppercase tracking-tight text-chalk";
 
 export default function RutinaPage() {
   return (
     <>
       <PageHero
-        tag="RUTINA GRATIS"
+        tag="RUTINA"
         title="Rutina desde cero"
-        description="Gratis · en casa · sin equipo · 3 días por semana: lunes, miércoles y viernes."
-      />
+        description="Gratis, en casa y sin equipo. Lunes, miércoles y viernes."
+      >
+        <div className="mt-6 flex flex-wrap gap-3">
+          <TrackedLink
+            event={{ name: "cta_click", cta: "intent_services", topic: "rutina" }}
+            href="#entrena"
+            className={primaryClass}
+          >
+            Entrena conmigo
+          </TrackedLink>
+          <TrackedLink
+            event={{ name: "cta_click", cta: "intent_social", topic: "rutina" }}
+            href="/redes"
+            className={secondaryClass}
+          >
+            Ver mis redes
+          </TrackedLink>
+        </div>
+      </PageHero>
 
-      <section className="py-12">
-        <Container className="flex max-w-2xl flex-col gap-6">
-          <ol className="flex flex-col gap-3">
-            {exercises.map((exercise, i) => (
-              <li key={exercise.name} className="flex items-center gap-4 border border-steel-dim/40 bg-ink-raised p-4">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center bg-ember font-display text-xl font-black text-ink">
-                  {i + 1}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block font-display text-xl font-black uppercase tracking-tight text-chalk">
-                    {exercise.name}
-                  </span>
-                  <span className="block text-sm text-steel">{exercise.cue}</span>
-                </span>
-                <span className="whitespace-nowrap font-mono text-lg text-ember">{exercise.dose}</span>
+      <section className="pb-14">
+        <Container className="flex flex-col gap-6">
+          <ol className="grid gap-3 md:grid-cols-2">
+            {exercises.map((exercise) => (
+              <li key={exercise.name} className="flex items-center justify-between gap-4 bg-ink-raised p-5">
+                <div className="min-w-0">
+                  <h2 className={cardTitleClass}>{exercise.name}</h2>
+                  <p className="mt-1 text-base text-chalk">{exercise.cue}</p>
+                </div>
+                <p className="shrink-0 whitespace-nowrap font-display text-3xl font-black text-ember">{exercise.dose}</p>
               </li>
             ))}
           </ol>
-
-          <ul className="flex flex-col gap-2 border-l-2 border-ember/70 pl-4 text-chalk">
-            <li>Descansa 60 segundos entre series.</li>
-            <li>Si te sale fácil, súmale 2 repeticiones cada semana.</li>
-          </ul>
-
-          <p className="text-sm text-steel">
-            Por <span className="text-chalk">Cristian Barbosa</span>, 4 veces Campeón Nacional de Calistenia ·{" "}
-            <GoLink slug={goLinks.instagram} className="text-chalk underline underline-offset-4 hover:text-ember">
+          <p className="max-w-xl text-lg text-chalk">
+            Descansa 60 segundos entre series. Si te sale fácil, súmale 2 repeticiones cada semana.
+          </p>
+          <p className="text-base text-chalk">
+            Por Cristian Barbosa, 4 veces Campeón Nacional de Calistenia,{" "}
+            <GoLink slug={goLinks.instagram} className={linkClass}>
               @cristian_barbosa201
             </GoLink>
           </p>
         </Container>
       </section>
 
-      <section className="pb-12">
-        <Container className="flex max-w-2xl flex-col gap-4">
-          <h2 className="font-display text-2xl font-black uppercase tracking-tight text-chalk">Guárdala</h2>
+      <section id="entrena" className="scroll-mt-24 pb-14">
+        <Reveal><Container className="flex flex-col gap-6">
+          <Image
+            src="/brand/cristian-mountain-flex.jpg"
+            alt="Cristian Barbosa mostrando sus brazos en la montaña"
+            width={1600}
+            height={900}
+            sizes="(min-width: 1152px) 1152px, 100vw"
+            className="aspect-[4/3] w-full object-cover object-[50%_45%] sm:aspect-[2/1]"
+          />
+          <h2 className={headingClass}>Entrena conmigo</h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="flex flex-col gap-3 bg-ink-raised p-6 sm:p-8">
+              <h3 className={cardTitleClass}>Sesión 1:1</h3>
+              <p className="text-xl font-bold text-chalk">{formatCents(8_000_000)} · 70 min</p>
+              <p className="mb-2 text-base text-chalk">
+                Una sesión de calistenia directamente conmigo, a tu nivel. Pagas en línea y cuadramos el día, la hora y el
+                lugar por WhatsApp.
+              </p>
+              <CheckoutLink offerSlug="sesion-1a1-70min" className={`mt-auto ${primaryClass}`}>
+                Reservar mi sesión
+              </CheckoutLink>
+            </div>
+            <div className="flex flex-col gap-3 bg-ink-raised p-6 sm:p-8">
+              <h3 className={cardTitleClass}>Suscripción</h3>
+              <p className="text-xl font-bold text-chalk">{formatCents(2_990_000)} / mes</p>
+              <p className="mb-2 text-base text-chalk">
+                Entrenamiento semanal, contenido exclusivo, lives y retos por Facebook.
+              </p>
+              <CheckoutLink offerSlug="facebook-subscription-standard" className={`mt-auto ${primaryClass}`}>
+                Suscribirme
+              </CheckoutLink>
+            </div>
+            <div className="flex flex-col gap-3 bg-ink-raised p-6 sm:p-8 md:col-span-2">
+              <h3 className={cardTitleClass}>Clase gratis en Medellín</h3>
+              <p className="mb-2 text-base text-chalk">Martes de 4 a 6 pm en la Casa de la Juventud.</p>
+              <TrackedLink
+                event={{ name: "cta_click", cta: "intent_training", topic: "rutina" }}
+                href="/entrenar"
+                className={secondaryClass}
+              >
+                Quiero entrenar
+              </TrackedLink>
+            </div>
+          </div>
+        </Container></Reveal>
+      </section>
+
+      <section className="pb-14">
+        <Reveal><Container className="grid gap-6 md:grid-cols-2 md:items-center">
+          <Image
+            src="/brand/cristian-jose-globo-muerte.jpg"
+            alt="Cristian Barbosa con José Miguel, del globo de la muerte, en Támesis"
+            width={1200}
+            height={1200}
+            sizes="(min-width: 768px) 50vw, 100vw"
+            className="aspect-square w-full object-cover"
+          />
+          <div className="flex flex-col items-start gap-4">
+            <h2 className={headingClass}>Contrata un show</h2>
+            <p className="text-lg text-chalk">
+              Calistenia extrema, paradas de manos y fuego, en vivo. Para municipios, colegios, empresas y eventos privados.
+            </p>
+            <TrackedLink
+              event={{ name: "cta_click", cta: "intent_shows", topic: "rutina" }}
+              href="/contacto?topic=shows"
+              className={primaryClass}
+            >
+              Cotizar un show
+            </TrackedLink>
+            <TrackedLink
+              event={{ name: "cta_click", cta: "intent_shows", topic: "rutina" }}
+              href="/shows"
+              className={linkClass}
+            >
+              Ver los shows
+            </TrackedLink>
+          </div>
+        </Container></Reveal>
+      </section>
+
+      <section className="pb-20">
+        <Reveal><Container className="grid gap-6 md:grid-cols-2 md:items-center">
           <Image
             src="/rutina/rutina-desde-cero.png"
             alt="Rutina desde cero de Cristian Barbosa: flexiones 3×10, sentadillas 3×10, abdominales 3×10 y plancha 1 minuto."
             width={1080}
             height={1350}
-            sizes="(min-width: 672px) 672px, 100vw"
-            className="h-auto w-full border border-steel-dim/40"
+            sizes="(min-width: 768px) 50vw, 100vw"
+            className="h-auto w-full"
           />
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex flex-col items-start gap-4">
+            <h2 className={headingClass}>Guarda la rutina</h2>
             <TrackedLink
               external
               download
               href="/rutina/rutina-desde-cero.png"
               event={{ name: "cta_click", cta: "rutina_download_image", topic: "rutina" }}
-              className={`${downloadClass} border-ember bg-ember text-ink hover:bg-chalk`}
+              className={secondaryClass}
             >
               Descargar imagen
             </TrackedLink>
@@ -104,54 +201,35 @@ export default function RutinaPage() {
               download
               href="/rutina/rutina-desde-cero.pdf"
               event={{ name: "cta_click", cta: "rutina_download_pdf", topic: "rutina" }}
-              className={`${downloadClass} border-chalk text-chalk hover:bg-chalk hover:text-ink`}
+              className={linkClass}
             >
               Descargar PDF
             </TrackedLink>
+            <div className="mt-6 flex flex-wrap gap-x-6 gap-y-3">
+              <TrackedLink
+                event={{ name: "cta_click", cta: "intent_services", topic: "rutina" }}
+                href="/servicios"
+                className={linkClass}
+              >
+                Todos mis servicios
+              </TrackedLink>
+              <TrackedLink
+                event={{ name: "cta_click", cta: "intent_products", topic: "rutina" }}
+                href="/productos"
+                className={linkClass}
+              >
+                Productos
+              </TrackedLink>
+              <TrackedLink
+                event={{ name: "cta_click", cta: "intent_music", topic: "rutina" }}
+                href="/musica"
+                className={linkClass}
+              >
+                Música
+              </TrackedLink>
+            </div>
           </div>
-        </Container>
-      </section>
-
-      <section className="border-t border-steel-dim/40 py-14">
-        <Container className="flex max-w-2xl flex-col gap-6">
-          <div className="border border-ember/60 bg-ink-raised p-6">
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-ember">Siguiente paso</p>
-            <h2 className="mt-3 font-display text-3xl font-black uppercase tracking-tight text-chalk">
-              Entrena conmigo gratis
-            </h2>
-            <p className="mt-3 text-steel">
-              Clases gratis en Medellín: martes de 4 a 6 pm en la Casa de la Juventud.
-            </p>
-            <TrackedLink
-              href="/entrenar"
-              event={{ name: "cta_click", cta: "intent_training", topic: "rutina" }}
-              className="mt-5 inline-flex w-fit items-center bg-ember px-6 py-3 text-sm font-semibold uppercase tracking-wide text-ink transition-colors hover:bg-chalk"
-            >
-              Quiero entrenar
-            </TrackedLink>
-          </div>
-
-          <div className="grid gap-px overflow-hidden border border-steel-dim/40 bg-steel-dim/40 sm:grid-cols-2">
-            <TrackedLink
-              href="/musica"
-              event={{ name: "cta_click", cta: "intent_music", topic: "rutina" }}
-              className="flex flex-col gap-1 bg-ink p-5 hover:bg-ink-raised"
-            >
-              <span className="font-display text-lg font-black uppercase tracking-tight text-chalk">Mi música</span>
-              <span className="text-sm text-steel">Escucha la música de Cristian Barbosa.</span>
-            </TrackedLink>
-            <TrackedLink
-              href="/servicios"
-              event={{ name: "cta_click", cta: "intent_services", topic: "rutina" }}
-              className="flex flex-col gap-1 bg-ink p-5 hover:bg-ink-raised"
-            >
-              <span className="font-display text-lg font-black uppercase tracking-tight text-chalk">
-                Asesorías y productos
-              </span>
-              <span className="text-sm text-steel">Sesión 1:1, coaching, suscripción y más.</span>
-            </TrackedLink>
-          </div>
-        </Container>
+        </Container></Reveal>
       </section>
     </>
   );
