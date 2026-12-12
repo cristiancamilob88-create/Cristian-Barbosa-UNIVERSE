@@ -5,7 +5,7 @@ import { Container } from "@/components/ui/Container";
 import { GoLink } from "@/components/ui/GoLink";
 import { LinkIcon } from "@/components/ui/LinkIcon";
 import { TrackedLink } from "@/components/ui/TrackedLink";
-import { ambassadorships, collabVideos, goLinks, navItems } from "@/config/site";
+import { ambassadorships, collabVideos, featuredSong, goLinks, navItems } from "@/config/site";
 import { InstagramEmbed } from "@/components/ui/InstagramEmbed";
 import { buildMetadata } from "@/lib/seo";
 import { getPool } from "@/server/db/pool";
@@ -99,23 +99,59 @@ export default async function RedesPage() {
         <Image
           src="/brand/cristian-hero-02.jpg"
           alt="Cristian Barbosa"
-          width={112}
-          height={112}
+          width={96}
+          height={96}
           priority
-          className="h-28 w-28 rounded-full object-cover bg-ink-raised"
+          className="h-24 w-24 rounded-full object-cover bg-ink-raised"
         />
-        <h1 className="mt-5 font-display text-4xl font-black uppercase leading-none tracking-tight text-chalk">
+        <h1 className="mt-4 font-display text-4xl font-black uppercase leading-none tracking-tight text-chalk">
           Cristian Barbosa
         </h1>
         <p className="mt-3 text-base text-chalk">4 veces Campeón Nacional de Calistenia en Colombia</p>
-        <p className="mt-1 text-base text-steel">
-          Clases · Shows · Música · Embajador Club Nativos
-        </p>
-        <p className="mt-4 max-w-sm text-base text-steel">
+      </header>
+
+      {/* The song being promoted (2026-12-12) goes first: it's what the
+          Instagram/TikTok traffic is being sent here for right now. */}
+      <TrackedLink
+        event={{ name: "cta_click", cta: featuredSong.cta, topic: TOPIC }}
+        href={featuredSong.url}
+        external
+        className="group mt-6 block bg-ink-raised transition-colors hover:bg-steel-dim/30"
+      >
+        <span className="relative block aspect-video overflow-hidden bg-ink">
+          <Image
+            src={featuredSong.cover}
+            alt={`Portada del video de ${featuredSong.title}`}
+            fill
+            unoptimized
+            priority
+            sizes="(min-width: 640px) 576px, 100vw"
+            className="object-cover"
+          />
+          <span className="absolute inset-0 flex items-center justify-center">
+            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-ember text-ink transition-transform group-hover:scale-105">
+              <svg viewBox="0 0 24 24" aria-hidden="true" className="ml-1 h-7 w-7 fill-current">
+                <path d="M8 5v14l11-7z" />
+              </svg>
+            </span>
+          </span>
+        </span>
+        <span className="block p-5">
+          <span className="block text-base text-chalk">Nueva canción</span>
+          <span className="mt-1 block font-display text-3xl font-black uppercase leading-tight tracking-tight text-chalk">
+            {featuredSong.title}
+          </span>
+          <span className="mt-1 block text-base text-chalk">Ven y escúchala. Mira el clip en YouTube →</span>
+        </span>
+      </TrackedLink>
+
+      <div className="mt-8 text-center">
+        <p className="text-base text-steel">Clases · Shows · Música · Embajador Club Nativos</p>
+        <p className="mx-auto mt-3 max-w-sm text-base text-steel">
           Bienvenido a mi sitio web oficial. Aquí encuentras mis redes y cómo contactarme si te interesa algún
           servicio.
         </p>
-      </header>
+      </div>
 
       {whatsapp ? (
         <GoLink

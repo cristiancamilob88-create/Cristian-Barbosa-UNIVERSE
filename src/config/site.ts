@@ -91,6 +91,22 @@ export const collabVideos: { creator: string; url: string }[] = [
   { creator: "Westcol", url: "https://www.instagram.com/reel/DU6rtrckrID/" },
 ];
 
+/**
+ * The song /redes features at the top while it's being promoted
+ * (Cristian, 2026-12-12: "pongas canción Diamante, ven y escúchala… la
+ * portada y el link al clip en YouTube"). The official video on his own
+ * channel — linked with `TrackedLink external` like the ambassadorships
+ * above, since a single video isn't a `social_profile` channel. The cover
+ * is YouTube's own thumbnail for the video, so it always matches the clip.
+ */
+export const featuredSong = {
+  title: "El Diamante",
+  youtubeId: "gbXXvMtdaGw",
+  url: "https://www.youtube.com/watch?v=gbXXvMtdaGw",
+  cover: "https://i.ytimg.com/vi/gbXXvMtdaGw/hqdefault.jpg",
+  cta: "redes_diamante_youtube",
+} as const;
+
 export interface NavItem {
   /** Short mono-space tag used as the visual/identifier label, e.g. "ENTRENAR". */
   tag: string;
